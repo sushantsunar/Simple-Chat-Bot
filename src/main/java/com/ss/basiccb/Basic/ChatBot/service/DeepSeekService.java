@@ -4,52 +4,48 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
-import java.util.*;
+import java.util.Map;
 
 @Service
 public class DeepSeekService {
-    @Value("${deepseek.api.key}")
+
+    @Value("${openrouter.api.key}")
     private String apiKey;
 
-    @Value("${deepseek.api.url}")
+    @Value("${openrouter.api.url}")
     private String apiUrl;
 
-    private final RestTemplate restTemplate = new RestTemplate();
-
-    public String askDeepSeek(String userMessage) {
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.setBearerAuth(apiKey);
-
-        Map<String, Object> body = new HashMap<>();
-        body.put("model", "deepseek-chat");
-        body.put("messages", List.of(
-                Map.of("role", "system", "content", "You are a helpful chatbot."),
-                Map.of("role", "user", "content", userMessage)
-        ));
-
-        HttpEntity<Map<String, Object>> request = new HttpEntity<>(body, headers);
-
+    public String askDeepSeek(String message) {
         try {
-            ResponseEntity<Map> response = restTemplate.exchange(
-                    apiUrl,
-                    HttpMethod.POST,
-                    request,
-                    Map.class
-            );
+            RestTemplate restTemplate = new RestTemplate();
 
-            Map<String, Object> responseBody = response.getBody();
-            if (responseBody != null && responseBody.containsKey("choices")) {
-                List<Map<String, Object>> choices = (List<Map<String, Object>>) responseBody.get("choices");
-                if (!choices.isEmpty()) {
-                    Map<String, Object> message = (Map<String, Object>) choices.get(0).get("message");
-                    return message.get("content").toString();
-                }
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("Authorization", "Bearer " + apiKey);
+
+            String body = String.format("{\"model\": \"deepseek-chat-v3.1:free\", \"input\": \"%s\"}", message);
+
+            HttpEntity<String> request = new HttpEntity<>(body, headers);
+
+            // First get response as String
+            ResponseEntity<String> response = restTemplate.postForEntity(apiUrl, request, String.class);
+
+            // Convert JSON string to Map
+            ObjectMapper mapper = new ObjectMapper();
+            Map<String, Object> map = mapper.readValue(response.getBody(), Map.class);
+
+            // Extract output
+            if (map.containsKey("output")) {
+                Object outputObj = ((java.util.List) map.get("output")).get(0);
+                Map outputMap = (Map) outputObj;
+                return outputMap.get("content").toString();
             }
-            return "⚠️ No response from DeepSeek.";
+
         } catch (Exception e) {
-            return "⚠️ API Error: " + e.getMessage();
+            e.printStackTrace();
         }
+        return "DeepSeek did not respond properly.";
     }
 }
